@@ -4,7 +4,19 @@
 
 扩展代码基于特定 USB 盒子的历史观察。公开版默认关闭车机写入和原始日志采集，不含厂商宿主。导航字段和第二屏推断不能作为驾驶指引。
 
-独立研究项目，记录外接 USB 盒子、Android 车机与仪表之间的数据流。适用样本为 DrivePlay / CarPlay 1.10.1（75）及 HUMAX T3113C。公开版收录 8 个自有 Java 扩展类、13 篇整理后的研究记录，以及可在电脑上运行的帧解析示例。没有厂商宿主或可安装 APK。
+独立研究项目，记录外接 USB 盒子、Android 车机与仪表之间的数据流。适用样本为 DrivePlay / CarPlay 1.10.1（75）及 HUMAX T3113C。公开版收录 8 个自有 Java 扩展类、13 篇整理后的研究记录，以及可在电脑上运行的帧解析示例。可自行构建独立诊断 APK，不含厂商宿主，不能发起 CarPlay 投屏。
+
+## 构建 Android 应用
+
+准备 JDK 21、Android SDK Platform 37、Build Tools 36.0.0，设置 ANDROID_HOME。首次构建需联网下载 Gradle 和依赖。
+
+```sh
+git clone https://github.com/littleCareless/aufn-carplay.git
+cd aufn-carplay
+./gradlew :mobile:assembleDebug
+```
+
+输出 `mobile/build/outputs/apk/debug/mobile-debug.apk`，支持 Android 7.0 及以上。应用回到前台时统计匹配 USB 标识的设备。选择原始连续帧文件可统计载荷大小、类型和序号跳变。单帧上限 16 MiB，总载荷上限 512 MiB，最多 100 万帧。不支持 U2LG 容器，不访问车机总线。
 
 ## 快速验证
 
