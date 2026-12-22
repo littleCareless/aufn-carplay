@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout android:gravity="center" android:layout_gravity="center" android:orientation="vertical" android:padding="16.0dp" android:layout_width="wrap_content" android:layout_height="wrap_content"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <TextView android:textAppearance="?android:textAppearanceMedium" android:gravity="center_horizontal" android:id="@id/audio_dialog_title" android:paddingBottom="16.0dp" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+    <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="wrap_content" android:layout_height="wrap_content">
+        <Button android:id="@id/button_p1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/setting_audio_fix_p1" style="?android:buttonBarButtonStyle" />
+        <Button android:id="@id/button_p2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/setting_audio_fix_p1" style="?android:buttonBarButtonStyle" />
+        <Button android:id="@id/button_p3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/setting_audio_fix_p1" style="?android:buttonBarButtonStyle" />
+        <Button android:id="@id/button_p4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/setting_audio_fix_p1" style="?android:buttonBarButtonStyle" />
+        <Button android:id="@id/button_pAuto" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/setting_audio_fix_p1" style="?android:buttonBarButtonStyle" />
+    </LinearLayout>
+    <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="wrap_content" android:layout_height="wrap_content">
+        <Button android:id="@id/button_record" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/setting_audio_fix_start_record" style="?android:buttonBarButtonStyle" />
+        <Button android:id="@id/button_play" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/setting_audio_fix_start_play" style="?android:buttonBarButtonStyle" />
+        <Button android:id="@id/button_use_recorder" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/setting_audio_fix_ok" style="?android:buttonBarButtonStyle" />
+    </LinearLayout>
+</LinearLayout>

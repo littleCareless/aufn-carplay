@@ -2,11 +2,23 @@
 
 [免责声明](DISCLAIMER.md) · [安全与隐私](SECURITY.md) · [贡献说明](CONTRIBUTING.md) · [许可](LICENSE)
 
-扩展代码基于特定 USB 盒子的历史观察。公开版默认关闭车机写入和原始日志采集，不含厂商宿主。导航字段和第二屏推断不能作为驾驶指引。
+## DrivePlay v7 投屏宿主
 
-独立研究项目，记录外接 USB 盒子、Android 车机与仪表之间的数据流。适用样本为 DrivePlay / CarPlay 1.10.1（75）及 HUMAX T3113C。公开版收录 8 个自有 Java 扩展类、13 篇整理后的研究记录，以及可在电脑上运行的帧解析示例。可自行构建独立诊断 APK，不含厂商宿主，不能发起 CarPlay 投屏。
+[下载预发布版和构建资源](https://github.com/littleCareless/aufn-carplay/releases/tag/driveplay-v7) · [重建说明与使用边界](driveplay/README.md)
 
-## 构建 Android 应用
+本目录收录外接 USB 盒子的 DrivePlay 1.10.1（75）历史宿主重建工程。使用 JDK 21、Apktool 3.0.3、Android SDK Build Tools 36.0.0、Bash、curl、unzip 和 shasum。设置 ANDROID_HOME 后执行
+
+```sh
+git clone https://github.com/littleCareless/aufn-carplay.git
+cd aufn-carplay
+./driveplay/build.sh
+```
+
+输出 `driveplay/build/DrivePlay-debug.apk`，包名 `com.juyou.app`。首次构建需要联网。此版本使用 Smali、XML 和预编译原生库。历史扩展的抓包和仪表回调默认断开。未实测盒子、配对、音频或投屏，不可作为驾驶指引。
+
+## 独立 USB 诊断应用
+
+下面的 Gradle 工程只用于设备枚举和离线帧统计。另有 8 个 Java 扩展类和 13 篇研究记录。
 
 准备 JDK 21、Android SDK Platform 37、Build Tools 36.0.0，设置 ANDROID_HOME。首次构建需联网下载 Gradle 和依赖。
 
@@ -37,6 +49,6 @@ sh scripts/compile.sh
 
 ## 许可
 
-自有代码采用 [GPL-3.0-only](LICENSE)，原创文档采用 [CC BY-SA 4.0](docs/LICENSE)。第三方商标和厂商软件不在授权范围内。请先阅读[免责声明](DISCLAIMER.md)、[安全政策](SECURITY.md)与[贡献指南](CONTRIBUTING.md)。
+历史宿主与预编译依赖的使用范围见 [driveplay/README.md](driveplay/README.md)。独立诊断应用自有代码采用 [GPL-3.0-only](LICENSE)，原创文档采用 [CC BY-SA 4.0](docs/LICENSE)。第三方商标和厂商软件不在授权范围内。请先阅读[免责声明](DISCLAIMER.md)、[安全政策](SECURITY.md)与[贡献指南](CONTRIBUTING.md)。
 
-English summary — Independent USB adapter research and cluster extension sources. Includes an offline frame reader and synthetic tests. No vendor application, firmware, recordings or installable package is included.
+English summary — Build the historical DrivePlay host with `./driveplay/build.sh` or the separate offline diagnostic app with Gradle. The host uses reconstructed Smali and prebuilt native libraries. No hardware projection test has been performed.
