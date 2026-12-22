@@ -3014,11 +3014,11 @@
 
     move-result-object v5
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    # Public build: no raw recording or debug toggle.
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    invoke-static {v0}, Lcom/juyou/app/clu/NaviHook;->type(I)V
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    invoke-static {v5}, Lcom/juyou/app/clu/NaviHook;->data([B)V
 
     const/4 v1, 0x2
 

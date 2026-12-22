@@ -1,5 +1,5 @@
 version: 3.0.3
-apkFileName: carplay_v7_s.apk
+apkFileName: carplay_v25_s.apk
 usesFramework:
   ids:
   - 1

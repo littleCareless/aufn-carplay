@@ -233,11 +233,11 @@
 
     move-result v1
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    # Public build: no raw recording or debug toggle.
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    # Public build: no raw recording or debug toggle.
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    # Public build: no raw recording or debug toggle.
 
     invoke-static {v1}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
 
@@ -674,11 +674,11 @@
 
     move-result v1
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    # Public build: no raw recording or debug toggle.
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    # Public build: no raw recording or debug toggle.
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    # Public build: no raw recording or debug toggle.
 
     if-ltz v1, :cond_5
 
@@ -743,11 +743,11 @@
 
     move-result v1
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    # Public build: no raw recording or debug toggle.
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    # Public build: no raw recording or debug toggle.
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    # Public build: no raw recording or debug toggle.
 
     if-gez v1, :cond_3
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<global_keys version="1">
+    <key detectLongPress="true" keyCode="KEYCODE_VOICE_ASSIST" priority="100" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+    <key detectLongPress="false" keyCode="KEYCODE_MEDIA_NEXT" priority="100" repeatKeyDown="true" skipDefaultAction="false" stopPropagationSince="false" />
+    <key detectLongPress="false" keyCode="KEYCODE_MEDIA_PREVIOUS" priority="100" repeatKeyDown="true" skipDefaultAction="false" stopPropagationSince="false" />
+    <key detectLongPress="false" keyCode="KEYCODE_MEDIA_PLAY_PAUSE" priority="100" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+    <key detectLongPress="false" keyCode="KEYCODE_MEDIA_PLAY" priority="100" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+    <key detectLongPress="false" keyCode="KEYCODE_MEDIA_PAUSE" priority="100" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+    <key detectLongPress="false" keyCode="KEYCODE_VOLUME_UP" priority="100" repeatKeyDown="true" skipDefaultAction="false" stopPropagationSince="false" />
+    <key detectLongPress="false" keyCode="KEYCODE_VOLUME_DOWN" priority="100" repeatKeyDown="true" skipDefaultAction="false" stopPropagationSince="false" />
+    <key detectLongPress="true" keyCode="KEYCODE_CALL" priority="100" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+    <key detectLongPress="false" keyCode="KEYCODE_ENDCALL" priority="100" repeatKeyDown="false" skipDefaultAction="false" stopPropagationSince="false" />
+</global_keys>

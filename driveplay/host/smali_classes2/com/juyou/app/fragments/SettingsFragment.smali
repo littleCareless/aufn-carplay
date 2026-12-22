@@ -14635,7 +14635,7 @@
 
     move-result-object v1
 
-    # Public build: omit optional cluster and raw recording callbacks.
+    # Public build: no raw recording or debug toggle.
 
     const/4 v15, 0x0
 

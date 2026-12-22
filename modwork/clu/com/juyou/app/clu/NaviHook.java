@@ -20,7 +20,6 @@ import java.util.concurrent.Executors;
  */
 public final class NaviHook {
 
-    private static final String TAG = "CluNavi";
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
 
@@ -47,7 +46,7 @@ public final class NaviHook {
         FrameScan.handle(sType, payload);
 
         if (sType != FrameScan.T_NAVI) return;
-        if (payload == null || payload.length < 8) return;
+        if (payload == null || payload.length < 8 || payload.length > 1048576) return;
 
         // ★ 缓冲可能被复用，异步处理必须 clone
         final byte[] copy = payload.clone();
@@ -91,11 +90,6 @@ public final class NaviHook {
             o = new JSONObject(new String(p, start, p.length - start, "UTF-8").trim());
         } catch (Throwable t) { return; }
 
-        String dump;
-        try { dump = new String(p, start, Math.min(p.length - start, 400), "UTF-8"); }
-        catch (Throwable t) { dump = "?"; }
-        CluBridge.logFile("IAP2_NAV_JSON id=" + o.optInt("ID", -1) + " " + dump);
-
         int id = o.optInt("ID", -1);
         if (id == ID_MANEUVER) onManeuver(o);
         else if (id == ID_ROUTE) onRoute(o);
@@ -103,7 +97,7 @@ public final class NaviHook {
 
     private static void onManeuver(JSONObject o) {
         int idx = o.optInt("Index", -1);
-        if (idx < 0) return;
+        if (idx < 0 || idx > 65535) return;
         int type = o.optInt("ManeuverType", -1);
         int seg  = o.optInt("DistanceBetweenManeuver", -1);
         String road = o.optString("AfterManeuverRoadName", "");
@@ -114,17 +108,16 @@ public final class NaviHook {
 
     private static void onRoute(JSONObject o) {
         int rg = o.optInt("RGState", -1);
-        CluBridge.destination(o.optString("DestinationName", ""));
-
-        int remain = o.optInt("DistanceRemaining", -1);
+        long rawDistance = o.optLong("DistanceRemaining", -1);
+        int remain = rawDistance >= 0 && rawDistance <= Integer.MAX_VALUE ? (int)rawDistance : -1;
         long eta   = o.optLong("EstimatedTimeOfArrival", 0);
         int d2n    = o.optInt("DistanceToNextManeuver", -1);
-        if (remain >= 0 || eta > 0) CluBridge.logFile(
-                "estimate remain=" + remain + " eta=" + eta);
-
         boolean guiding = (rg == 1 || rg == 6);        // ★ 1 和 6 都算
         if (guiding) {
             sActiveEver = true;
+            if (o.opt("DestinationName") instanceof String)
+                CluBridge.destination(o.optString("DestinationName", ""));
+            CluBridge.estimate(remain, eta);
             handleGuiding(o, d2n);
         } else if (rg == 0 || rg == 2) {
             if (sActiveEver) {
@@ -156,7 +149,8 @@ public final class NaviHook {
             int idx = list.optInt(i, -1);
             if (idx >= 0 && MANEUVERS.containsKey(idx)) { pick = idx; break; }
         }
-        if (pick < 0) { CluBridge.logFile("GUIDING 等待机动点详情"); return; }
+        if (pick < 0) pick = list.optInt(startIdx, -1);
+        if (pick < 0 || pick > 65535) return;
 
         sActive = pick;
         if (d2n >= 0) LIVE_DIST.put(pick, d2n);    // 0 是合法值
@@ -171,22 +165,19 @@ public final class NaviHook {
         int dist;
         if (live != null)      dist = live;
         else if (m[1] >= 0)    dist = m[1];
-        else                   dist = 0;
+        else                   dist = -1;
 
         int mcan = toMcan(m[0]);
+        if (mcan < 0) { CluBridge.stop(); sLastKey = ""; return; }
         String road = ROADS.get(sActive);
         if (road == null) road = "";
 
         String key = mcan + "|" + dist + "|" + road;
         if (key.equals(sLastKey)) return;
-        sLastKey = key;
-
-        CluBridge.navi(mcan, dist, road);
-        CluBridge.logFile("ACTIVE index=" + sActive + " iap2=" + m[0]
-                + " mcan=0x" + Integer.toHexString(mcan) + " dist=" + dist + " road=" + road);
+        sLastKey = CluBridge.navi(mcan, dist) ? key : "";
     }
 
-    /** iAP2 → MCAN。不认识的类型回落 0x41（直行），不要猜。 */
+    /** Unrecognized maneuvers must not look like a straight-ahead instruction. */
     private static int toMcan(int iap2) {
         switch (iap2) {
             case 1:  return 0x46;    // 左转
@@ -195,7 +186,7 @@ public final class NaviHook {
             case 11: return 0x41;    // 直行
             default:
                 if (iap2 >= 29 && iap2 <= 46) return 0x60;   // 环岛类
-                return 0x41;
+                return -1;
         }
     }
 }

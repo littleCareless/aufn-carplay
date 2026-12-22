@@ -1963,4 +1963,5 @@
     <public type="xml" name="settings_pre" id="0x7f120003" />
     <public type="xml" name="update_apk_paths" id="0x7f120004" />
     <public type="xml" name="usbfilter" id="0x7f120005" />
+    <public type="xml" name="global_keys" id="0x7f120006" />
 </resources>

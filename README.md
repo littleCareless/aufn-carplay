@@ -2,11 +2,11 @@
 
 [免责声明](DISCLAIMER.md) · [安全与隐私](SECURITY.md) · [贡献说明](CONTRIBUTING.md) · [许可](LICENSE)
 
-## DrivePlay v7 投屏宿主
+## DrivePlay v32 投屏宿主与仪表扩展
 
-[下载预发布版和构建资源](https://github.com/littleCareless/aufn-carplay/releases/tag/driveplay-v7) · [重建说明与使用边界](driveplay/README.md)
+[下载预发布版和构建资源](https://github.com/littleCareless/aufn-carplay/releases/tag/driveplay-v32) · [重建说明与使用边界](driveplay/README.md)
 
-本目录收录外接 USB 盒子的 DrivePlay 1.10.1（75）历史宿主重建工程。使用 JDK 21、Apktool 3.0.3、Android SDK Build Tools 36.0.0、Bash、curl、unzip 和 shasum。设置 ANDROID_HOME 后执行
+本目录收录外接 USB 盒子的 DrivePlay 1.10.1（75）历史宿主重建工程。使用 JDK 21、Apktool 3.0.3、Android SDK Platform 37.0、Build Tools 36.0.0、Bash、curl、zip、unzip 和 shasum。设置 ANDROID_HOME 后执行
 
 ```sh
 git clone https://github.com/littleCareless/aufn-carplay.git
@@ -14,7 +14,7 @@ cd aufn-carplay
 ./driveplay/build.sh
 ```
 
-输出 `driveplay/build/DrivePlay-debug.apk`，包名 `com.juyou.app`。首次构建需要联网。此版本使用 Smali、XML 和预编译原生库。历史扩展的抓包和仪表回调默认断开。未实测盒子、配对、音频或投屏，不可作为驾驶指引。
+输出 `driveplay/build/DrivePlay-debug.apk`，包名 `com.juyou.app`。首次构建需要联网。此版本使用 Smali、XML 和预编译原生库。已接入导航解析与目的地、预计到达时间编码。仪表写入需要系统授权，普通安装通常无法写入。未实测盒子、配对、音频或投屏，不可作为驾驶指引。
 
 ## 独立 USB 诊断应用
 
@@ -44,7 +44,7 @@ sh scripts/compile.sh
 1. [USB 帧头与传输](docs/usb_protocol/01-frame-and-transport.md)配合 [frame.py](frame.py) 理解长度与字节序。解析器只接受一帧完整数据，返回头字段，不存储载荷。
 2. [导航字段](docs/usb_protocol/04-navigation.md)与[仪表显示](docs/CLUSTER_PUSH_REPORT.md)介绍转向、距离和道路信息。
 3. [第二屏研究](docs/usb_protocol/05-cluster-altscreen.md)与[未决问题](docs/usb_protocol/06-evidence-and-gaps.md)区分静态证据和设备行为。
-4. [Java 扩展](modwork/clu/com/juyou/app/clu/)保留历史实现结构。公开版默认关闭车机写入、原始采集、日志导出及清除。没有宿主清单或对外注册的广播组件。
+4. [Java 扩展](modwork/clu/com/juyou/app/clu/)由宿主直接编译。扩展已禁用原始采集和日志导出。[协议核对与实车验证清单](https://github.com/littleCareless/hm-protocol-docs/blob/main/docs/driveplay-v32.md)。
 5. [文档总索引](docs/README.md)收录其余资料。部分内容来自重建，历史观察不代表已在其他车型验证。
 
 ## 许可

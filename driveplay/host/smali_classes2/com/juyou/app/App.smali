@@ -459,6 +459,8 @@
 
     invoke-super {p0}, Lcom/juyou/b/BaseApplication;->onCreate()V
 
+    invoke-static {p0}, Lcom/juyou/app/clu/CluBridge;->init(Landroid/content/Context;)V
+
     sput-object p0, Lcom/juyou/app/App;->n:Lcom/juyou/app/App;
 
     sget-object v0, Lg0/b;->a:Lg0/b;

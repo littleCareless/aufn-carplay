@@ -61,39 +61,20 @@ UI 线程一起堵死 → ANR。
 
 ---
 
-## 4. VHAL 属性表
+## 4. 属性表勘误
 
-| 常量 | 属性 ID | 用途 |
-|---|---:|---|
-| `P_TBT_DISP_TYPE` | 557869057 | **转向类型（MCAN 码）** |
-| `P_TBT_SIDE_STREET` | 557869058 | 转弯后路名 |
-| `P_TBT_DIRECTION` | 557869059 | ⛔ **禁止写入**，语义未确认 |
-| `P_TBT_DIST_OVER` | 557869060 | 距离高位（公里） |
-| `P_DIST_UNDER` | 563 | 距离低位（米） |
-| `P_SCALE` | 562 | 距离档位（0~3） |
-| `P_NAVI_STATUS` | 574 | 导航状态（6=引导中） |
-| `P_NAVI_APPLIED` | 573 | 是否已接管 |
-| `P_HU_OP_MODE` | 575 | 主机操作模式 |
-| `P_CAN_TP_CMD` | 561031190 | TP 通道触发 |
-| `P_EST_TYPE` | 105 | ETA 类型 |
-| `P_EST_UNIT` | 106 | ETA 单位 |
-| `P_EST_OVER` | 107 | ETA 高位 |
-| `P_EST_UNDER` | 108 | ETA 低位 |
-| `P_EST_HOUR` | 109 | ETA 时 |
-| `P_EST_MIN` | 111 | ETA 分 |
-| `P_EST_FORMAT` | 112 | ETA 格式 |
-| `P_EST_TIME_TYPE` | 113 | ETA 时间制式 |
+旧稿的三位数属性 ID 和距离单位有误。当前实现以 [协议对照](https://github.com/littleCareless/hm-protocol-docs/blob/main/docs/driveplay-v32.md) 和 [CluBridge](../modwork/clu/com/juyou/app/clu/CluBridge.java) 为准。旧报告里的执行工具与原车记录不能证明本公开版具备系统权限。
 
-写入方式：
+| 功能 | 属性 ID | 编码 |
+|---|---|---|
+| 转向 | 557869057 | MCAN |
+| 转向距离整数、小数、单位 | 557869060、557869063、557869062 | 米，或公里与十分位 |
+| 导航状态、应用 | 557869074、557869073 | 车机状态与 RGState 分开处理 |
+| 目的地文字 | 561031190 | TP 字节帧，禁止用整数占位 |
+| 剩余距离索引、单位、整数、小数 | 557869113、557869107、557869106、557869105 | 主目的地索引 0 |
+| ETA 时、分、制式、类型 | 557869108、557869109、557869112、557869111 | 本地时分，24 小时制 2，到达时刻 1 |
 
-```bash
-/vendor/bin/vhal_prop_set <propId> 0 <value>
-```
-
-- 车机上 `rc=0`
-- 手机上 `rc=127`（没有这个二进制）→ **必须探测后跳过，否则 fork 风暴导致 ANR**
-
----
+557869058 为 INT32，路名文本写入待核对。557869059 不用于转向。下文保留历史观察，实际行为见[公开版说明](../driveplay/README.md)。
 
 ## 5. MCAN 转向码
 

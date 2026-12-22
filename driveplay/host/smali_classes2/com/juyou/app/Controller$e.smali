@@ -447,7 +447,7 @@
     goto :goto_1
 
     :cond_0
-    # Public build: omit optional cluster and raw recording callbacks.
+    invoke-static {p1}, Lcom/juyou/app/clu/CluBridge;->onTbtState(I)V
 
     new-instance v0, Ljava/lang/StringBuilder;
 

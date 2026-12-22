@@ -1,252 +1,154 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.juyou.app.clu;
 
-import java.io.File;
-import java.io.FileOutputStream;
+import android.content.Context;
+import android.content.BroadcastReceiver;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbManager;
+import android.content.ComponentName;
+import android.content.ServiceConnection;
+import android.os.IBinder;
+import android.content.pm.PackageManager;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.Calendar;
+import java.util.TimeZone;
 
-/**
- * 仪表桥：把导航状态写成 HUMAX 车机的 VHAL 属性。
- *
- * ⚠️ 重建版：原始文件（552 行）已丢失。本文件按会话记录重写，
- *    包含 v30 的 VPS 闸门修复，属性 ID 与语义已核对，
- *    但函数组织/日志措辞不同于原稿。重新构建前请先编译 + 实车验证。
- */
+/** T3113C / DL3N 230717. All navigation callbacks run on NaviHook's single worker. */
 public final class CluBridge {
+    private static final String PERMISSION = "android.car.permission.CAR_VENDOR_EXTENSION";
+    private static volatile Context context;
+    private static volatile Object car, manager;
+    private static final ServiceConnection connection = new ServiceConnection() {
+        public void onServiceConnected(ComponentName name, IBinder binder) {}
+        public void onServiceDisconnected(ComponentName name) { manager = null; }
+    };
+    private static String destination = "", lastEstimate = "";
+    private static boolean estimateStarted;
+    private CluBridge() {}
 
-    private static final String TAG = "CluBridge";
-    private static final String VPS = "/vendor/bin/vhal_prop_set";
-    private static final String CFG_DIR = "/sdcard/Android/data/com.juyou.app/files";
-    private static final String LOG = CFG_DIR + "/clu.log";
+    public static void init(Context app) {
+        context = app.getApplicationContext();
+        try {
+            context.registerReceiver(new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent intent) {
+                    if (!UsbManager.ACTION_USB_DEVICE_DETACHED.equals(intent.getAction())) return;
+                    UsbDevice device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+                    if (device != null && device.getVendorId() == 0x0525 && device.getProductId() == 0xa4a5)
+                        NaviHook.onSessionEnd(0);
+                }
+            }, new IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED));
+        } catch (RuntimeException unsupported) {
+            // RGState end frames remain available if the platform blocks registration.
+        }
+    }
+    public static void logFile(String ignored) { /* No personal navigation logs. */ }
+    public static void onTbtState(int state) { /* Host state is not RGState. */ }
 
-    // ── 属性 ID（实测）
-    public static final int P_TBT_DISP_TYPE   = 557869057;
-    public static final int P_TBT_SIDE_STREET = 557869058;
-    public static final int P_TBT_DIRECTION   = 557869059;   // ★ 禁止写入，语义未确认
-    public static final int P_TBT_DIST_OVER   = 557869060;
-    public static final int P_COMBINED        = 561;
-    public static final int P_SCALE           = 562;
-    public static final int P_DIST_UNDER      = 563;
-    public static final int P_BAR_GRAPH       = 588;
-    public static final int P_NAVI_APPLIED    = 573;
-    public static final int P_NAVI_STATUS     = 574;
-    public static final int P_HU_OP_MODE      = 575;
-    public static final int P_EST_TYPE        = 105;
-    public static final int P_EST_UNIT        = 106;
-    public static final int P_EST_OVER        = 107;
-    public static final int P_EST_UNDER       = 108;
-    public static final int P_EST_HOUR        = 109;
-    public static final int P_EST_MIN         = 111;
-    public static final int P_EST_FORMAT      = 112;
-    public static final int P_EST_TIME_TYPE   = 113;
-    public static final int P_CAN_TP_CMD      = 561031190;
-    public static final int P_TBT_DIST_UNDER = P_DIST_UNDER;   // 别名
+    interface Writer { boolean set(int id, Object value); }
+    static Writer writer = CluBridge::writeProperty;
 
-    // ── 日志（由 BuildFlag.DEV 或标记文件控制）
-    private static volatile boolean sLogOn = BuildFlag.DEV;
-
-    public static boolean logEnabled() {
-        if (BuildFlag.OFFLINE_ONLY) return false;
-        if (sLogOn) return true;
-        try { sLogOn = new File(CFG_DIR + "/.clu_debug").exists(); } catch (Throwable ignored) {}
-        return sLogOn;
+    // android.car is optional. Do not invoke a shell or request elevated privileges.
+    private static boolean writeProperty(int id, Object value) {
+        Context ctx = context;
+        if (ctx == null || ctx.checkCallingOrSelfPermission(PERMISSION)
+                != PackageManager.PERMISSION_GRANTED) return false;
+        try {
+            if (manager == null) {
+                Class<?> api = Class.forName("android.car.Car");
+                if (car == null) {
+                    try {
+                        car = api.getMethod("createCar", Context.class).invoke(null, ctx);
+                    } catch (NoSuchMethodException legacy) {
+                        Object client = api.getMethod("createCar", Context.class, ServiceConnection.class)
+                                .invoke(null, ctx, connection);
+                        if (client == null) return false;
+                        api.getMethod("connect").invoke(client);
+                        car = client;
+                        return false;
+                    }
+                }
+                if (car == null) return false;
+                manager = api.getMethod("getCarManager", String.class).invoke(car, "property");
+                if (manager == null) return false;
+            }
+            Object result = manager.getClass().getMethod("setProperty",
+                    Class.class, int.class, int.class, Object.class)
+                    .invoke(manager, value.getClass(), id, 0, value);
+            return !Boolean.FALSE.equals(result);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            manager = null;
+            return false;
+        }
     }
 
-    public static void logFile(String s) {
-        if (!logEnabled()) return;
-        try {
-            File d = new File(CFG_DIR);
-            if (!d.exists()) d.mkdirs();
-            FileOutputStream f = new FileOutputStream(LOG, true);
-            f.write((s + "\n").getBytes("UTF-8"));
-            f.close();
-        } catch (Throwable ignored) {}
+    static byte[] destinationFrame(String name) {
+        String clean = name.replace("\u0000", "");
+        int end = Math.min(clean.length(), 127);
+        if (end > 0 && Character.isHighSurrogate(clean.charAt(end - 1))) end--;
+        byte[] text = end == 0 ? new byte[2]
+                : clean.substring(0, end).getBytes(StandardCharsets.UTF_16BE);
+        return ByteBuffer.allocate(10 + text.length).putInt(1179).putInt(2 + text.length)
+                .put((byte)0xf4).put((byte)0).put(text).array();
     }
 
-    // ── ★ v30 修复：VPS 可用性闸门
-    private static volatile int sVpsOk = -1;
-    private static long sSkipped = 0;
+    static void destination(String input) {
+        String name = input.replace("\u0000", "").trim();
+        if (name.equals("未知位置") || name.equalsIgnoreCase("Unknown Location")) name = "";
+        if (!name.equals(destination) && writer.set(561031190, destinationFrame(name)))
+            destination = name;
+    }
+    static void clearDestination() { destination(""); }
 
-    private static boolean vpsAvailable() {
-        if (BuildFlag.OFFLINE_ONLY) return false;
-        int v = sVpsOk;
-        if (v >= 0) return v == 1;
-        boolean ok;
-        try {
-            File f = new File(VPS);
-            ok = f.exists() && f.canExecute();
-        } catch (Throwable t) { ok = false; }
-        sVpsOk = ok ? 1 : 0;
-        logFile("VPS available=" + ok);
+    // unit, whole, tenths. Never use a missing distance as a measured zero.
+    static int[] distance(int m) {
+        if (m < 0 || m / 1000 > 65534) return new int[]{15, 65535, 15};
+        return m < 1000 ? new int[]{0, m, 0} : new int[]{1, m / 1000, m % 1000 / 100};
+    }
+
+    static void estimate(int meters, long epochSeconds) {
+        if (epochSeconds <= 0 || epochSeconds > 253402300799L || meters < 0) return;
+        Calendar local = Calendar.getInstance(TimeZone.getDefault());
+        local.setTimeInMillis(epochSeconds * 1000L);
+        int hour = local.get(Calendar.HOUR_OF_DAY), minute = local.get(Calendar.MINUTE);
+        int[] d = distance(meters);
+        String key = d[0]+"/"+d[1]+"/"+d[2]+"/"+hour+"/"+minute;
+        if (key.equals(lastEstimate)) return;
+        lastEstimate = "";
+        if (!writer.set(557869113, 0)) return;
+        estimateStarted = true;
+        if (writer.set(557869107, d[0]) && writer.set(557869106, d[1])
+                && writer.set(557869105, d[2]) && writer.set(557869108, hour)
+                && writer.set(557869109, minute) && writer.set(557869112, 2)
+                && writer.set(557869111, 1)) lastEstimate = key;
+    }
+
+    static void clearEstimate() {
+        lastEstimate = "";
+        if (!estimateStarted) return;
+        boolean ok = true;
+        for (int id : new int[]{557869107,557869106,557869105,557869108,557869109,557869111})
+            ok &= writer.set(id, 0);
+        estimateStarted = !ok;
+    }
+
+    static boolean navi(int code, int meters) {
+        int[] d = distance(meters);
+        boolean ok = writer.set(557869074, 1) && writer.set(557869073, 1)
+                && writer.set(557869057, code) && writer.set(557869060, d[1])
+                && writer.set(557869063, d[2]) && writer.set(557869062, d[0]);
+        // 557869058 is INT32. Do not send road text to it.
         return ok;
     }
 
-    private static boolean skipIfNoVps(String what) {
-        if (vpsAvailable()) return false;
-        sSkipped++;
-        if (sSkipped == 1 || sSkipped % 200 == 0) {
-            logFile("SKIP " + what + "（无 " + VPS + "，累计跳过 " + sSkipped + " 次）");
-        }
-        return true;
-    }
-
-    // ── 执行
-    private static String exec(String cmd) {
-        if (BuildFlag.OFFLINE_ONLY) return "";
-        try {
-            Process p = Runtime.getRuntime().exec(
-                    new String[]{"/system/bin/sh", "-c", cmd + " 2>&1"});
-            java.io.BufferedReader r = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(p.getInputStream()));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = r.readLine()) != null) sb.append(line).append(' ');
-            r.close();
-            p.waitFor();
-            return sb.toString().trim();
-        } catch (Throwable t) {
-            return "threw:" + t;
-        }
-    }
-
-    private static String shellQuote(String s) {
-        if (s == null) return "''";
-        return "'" + s.replace("'", "'\\''") + "'";
-    }
-
-    public static void setInt(int propId, int value) {
-        if (skipIfNoVps("setInt " + propId + "=" + value)) return;
-        exec(VPS + " " + propId + " 0 " + value);
-    }
-
-    /**
-
-     *   invoke-static {p1}, Lcom/juyou/app/clu/CluBridge;->onTbtState(I)V
-     *
-     * 原厂 App 内部 TBT 状态变化回调，参数是它自己的状态码。
-     * 我们只记录，不参与决策。
-     */
-    public static void onTbtState(int state) {
-        logFile("onTbtState=" + state);
-    }
-
-    // ── 导航推送
-    private static String sLastRoadSent = "";
-
-    /**
-     * @param mcan   MCAN 转向码（0x41 直行 / 0x43 右转 / 0x46 左转 / 0x48 掉头 …）
-     * @param dist   到该机动点的距离（米）
-     * @param road   转弯后路名，可为空
-     */
-    public static void navi(int mcan, int dist, String road) {
-        if (road == null) road = "";
-        setInt(P_NAVI_STATUS, 6);                 // 6 = guiding（这台盒子）
-        setInt(P_NAVI_APPLIED, 1);
-        setInt(P_TBT_DISP_TYPE, mcan);
-        setInt(P_TBT_DIST_OVER, dist / 1000);
-        setInt(P_TBT_DIST_UNDER, dist % 1000);
-        setInt(P_SCALE, scaleFor(dist));
-
-        if (!road.equals(sLastRoadSent)) {
-            if (!skipIfNoVps("sideStreet")) {
-                exec(VPS + " " + P_TBT_SIDE_STREET + " 0 " + shellQuote(road));
-            }
-            sLastRoadSent = road;
-        }
-    }
-
-    private static int scaleFor(int m) {
-        if (m < 50) return 0;
-        if (m < 200) return 1;
-        if (m < 1000) return 2;
-        return 3;
-    }
-
-    /** 结束导航：清仪表 + 清缓存 */
-    public static void stop() {
-        setInt(P_NAVI_STATUS, 0);
-        setInt(P_NAVI_APPLIED, 0);
-        setInt(P_TBT_DISP_TYPE, 0x08);            // 0x08 = NONE
-        setInt(P_TBT_DIST_OVER, 0);
-        setInt(P_TBT_DIST_UNDER, 0);
-        if (!skipIfNoVps("sideStreet clear")) {
-            exec(VPS + " " + P_TBT_SIDE_STREET + " 0 ''");
-        }
-        sLastRoadSent = "";
-    }
-
-    /** ETA / 剩余距离 */
-    public static void estimate(int remainM, long etaEpochSec) {
-        int km = remainM / 1000;
-        int over = km, under = remainM % 1000;
-        int hour = 0, min = 0;
-        if (etaEpochSec > 0) {
-            java.util.Calendar c = java.util.Calendar.getInstance();
-            c.setTimeInMillis(etaEpochSec * 1000L);
-            hour = c.get(java.util.Calendar.HOUR_OF_DAY);
-            min = c.get(java.util.Calendar.MINUTE);
-        }
-        setInt(P_EST_TYPE, 0);
-        setInt(P_EST_UNIT, 0);
-        setInt(P_EST_OVER, over);
-        setInt(P_EST_UNDER, under);
-        setInt(P_EST_HOUR, hour);
-        setInt(P_EST_MIN, min);
-        setInt(P_EST_FORMAT, 0);
-        setInt(P_EST_TIME_TYPE, 0);
-    }
-
-    public static void clearEstimate() {
-        setInt(P_EST_OVER, 0);
-        setInt(P_EST_UNDER, 0);
-        setInt(P_EST_HOUR, 0);
-        setInt(P_EST_MIN, 0);
-    }
-
-    // ── TP 通道（目的地名，只有 Apple Maps 会填）
-    private static final int TP_ID = 1179;
-    private static String sLastDest = "";
-
-    public static void destination(String name) {
-        if (name == null) name = "";
-        name = name.trim();
-        if (name.isEmpty()
-                || "未知位置".equals(name)
-                || "Unknown Location".equals(name)) return;
-        if (name.equals(sLastDest)) return;
-        sLastDest = name;
-        sendTp(0, name);
-    }
-
-    public static void clearDestination() {
-        if (sLastDest.isEmpty()) return;
-        sLastDest = "";
-        sendTp(0, "");
-    }
-
-    /** 0=目的地，1..3=途经点 */
-    private static void sendTp(int naviType, String text) {
-        if (skipIfNoVps("sendTp")) return;
-        try {
-            byte[] utf16 = text.getBytes("UTF-16BE");
-            int payloadLen = 1 + 1 + utf16.length;
-            int total = 4 + 4 + payloadLen;
-            byte[] buf = new byte[total];
-            putBe32(buf, 0, TP_ID);
-            putBe32(buf, 4, payloadLen);
-            buf[8] = (byte) 0xF4;
-            buf[9] = (byte) naviType;
-            System.arraycopy(utf16, 0, buf, 10, utf16.length);
-            StringBuilder hex = new StringBuilder();
-            for (byte b : buf) hex.append(String.format("%02x", b & 0xFF));
-            setInt(P_CAN_TP_CMD, 0);      // 触发；实际内容走 TP 通道
-            logFile("TP naviType=" + naviType + " text=" + text + " bytes=" + hex);
-        } catch (Throwable t) {
-            logFile("sendTp 失败: " + t);
-        }
-    }
-
-    private static void putBe32(byte[] b, int o, int v) {
-        b[o] = (byte) (v >>> 24); b[o + 1] = (byte) (v >>> 16);
-        b[o + 2] = (byte) (v >>> 8); b[o + 3] = (byte) v;
+    static void stop() {
+        writer.set(557869074, 0);
+        writer.set(557869073, 0);
+        writer.set(557869057, 8);
+        writer.set(557869060, 0);
+        writer.set(557869063, 0);
+        writer.set(557869062, 0);
     }
 }
