@@ -73,13 +73,10 @@ public final class NaviHook {
     }
 
     private static void finish(boolean discard) {
-        if (sActiveEver) {
-            boolean hadTime = CluBridge.hasEstimate();
-            boolean hadName = CluBridge.hasDestination();
-            CluBridge.clearGuidance(hadTime, hadName);
+        if (sActiveEver && CluBridge.clearGuidance()) {
             pendingClear = WORKER.schedule(() -> {
                 pendingClear = null;
-                CluBridge.clearGuidance(hadTime, hadName);
+                CluBridge.retryClear();
             }, 3, TimeUnit.SECONDS);
         }
         sActiveEver = false;
@@ -133,12 +130,13 @@ public final class NaviHook {
         if (guiding) {
             if (pendingClear != null) {
                 pendingClear.cancel(false);
+                CluBridge.cancelClear();
                 pendingClear = null;
             }
             sActiveEver = true;
+            CluBridge.estimate(remain, eta);
             if (o.opt("DestinationName") instanceof String)
                 CluBridge.destination(o.optString("DestinationName", ""));
-            CluBridge.estimate(remain, eta);
             handleGuiding(o, d2n);
         } else if (rg == 0 || rg == 2) {
             finish(true);

@@ -7,30 +7,22 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
-import android.content.ComponentName;
-import android.content.ServiceConnection;
-import android.os.IBinder;
-import android.content.pm.PackageManager;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Calendar;
 import java.util.TimeZone;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** T3113C / DL3N 230717. All navigation callbacks run on NaviHook's single worker. */
 public final class CluBridge {
-    private static final String PERMISSION = "android.car.permission.CAR_VENDOR_EXTENSION";
-    private static volatile Context context;
-    private static volatile Object car, manager;
-    private static final ServiceConnection connection = new ServiceConnection() {
-        public void onServiceConnected(ComponentName name, IBinder binder) {}
-        public void onServiceDisconnected(ComponentName name) { manager = null; }
-    };
     private static String destination = "", lastEstimate = "";
     private static boolean estimateStarted;
     private CluBridge() {}
 
     public static void init(Context app) {
-        context = app.getApplicationContext();
+        Context context = app.getApplicationContext();
+        ClusterAccess.init(context);
         try {
             context.registerReceiver(new BroadcastReceiver() {
                 @Override public void onReceive(Context c, Intent intent) {
@@ -48,41 +40,7 @@ public final class CluBridge {
     public static void onTbtState(int state) { if (state == 0) NaviHook.onTbtStop(); }
 
     interface Writer { boolean set(int id, Object value); }
-    static Writer writer = CluBridge::writeProperty;
-
-    // android.car is optional. Do not invoke a shell or request elevated privileges.
-    private static boolean writeProperty(int id, Object value) {
-        Context ctx = context;
-        if (ctx == null || ctx.checkCallingOrSelfPermission(PERMISSION)
-                != PackageManager.PERMISSION_GRANTED) return false;
-        try {
-            if (manager == null) {
-                Class<?> api = Class.forName("android.car.Car");
-                if (car == null) {
-                    try {
-                        car = api.getMethod("createCar", Context.class).invoke(null, ctx);
-                    } catch (NoSuchMethodException legacy) {
-                        Object client = api.getMethod("createCar", Context.class, ServiceConnection.class)
-                                .invoke(null, ctx, connection);
-                        if (client == null) return false;
-                        api.getMethod("connect").invoke(client);
-                        car = client;
-                        return false;
-                    }
-                }
-                if (car == null) return false;
-                manager = api.getMethod("getCarManager", String.class).invoke(car, "property");
-                if (manager == null) return false;
-            }
-            Object result = manager.getClass().getMethod("setProperty",
-                    Class.class, int.class, int.class, Object.class)
-                    .invoke(manager, value.getClass(), id, 0, value);
-            return !Boolean.FALSE.equals(result);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-            manager = null;
-            return false;
-        }
-    }
+    static Writer writer = ClusterAccess::write;
 
     static byte[] destinationFrame(String name) {
         String clean = name.replace("\u0000", "");
@@ -103,16 +61,54 @@ public final class CluBridge {
     static boolean hasDestination() { return !destination.isEmpty(); }
     static boolean hasEstimate() { return estimateStarted; }
 
-    static void clearGuidance(boolean hadTime, boolean hadName) {
-        stop();
-        if (hadTime) clearEstimate();
-        if (hadName && writer.set(561031190, destinationFrame(""))) destination = "";
+    // One worker owns this map. Failed writes alone may be retried at teardown.
+    private static final Map<Integer, Object> failedClear = new LinkedHashMap<>();
+
+    static boolean clearGuidance() {
+        failedClear.clear();
+        failedClear.put(557869057, 8);
+        failedClear.put(557869060, 0);
+        failedClear.put(557869063, 0);
+        failedClear.put(557869062, 0);
+        if (estimateStarted) {
+            failedClear.put(557869113, 0);
+            failedClear.put(557869107, 15);
+            failedClear.put(557869106, 65535);
+            failedClear.put(557869105, 15);
+            failedClear.put(557869108, 0);
+            failedClear.put(557869109, 0);
+            failedClear.put(557869111, 0);
+        }
+        if (hasDestination()) failedClear.put(561031190, destinationFrame(""));
+        destination = lastEstimate = "";
+        estimateStarted = false;
+        sendPendingClear();
+        return !failedClear.isEmpty();
     }
+
+    private static void sendPendingClear() {
+        java.util.Iterator<Map.Entry<Integer,Object>> it = failedClear.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Integer,Object> entry = it.next();
+            if (writer.set(entry.getKey(), entry.getValue())) it.remove();
+        }
+    }
+
+    static void retryClear() {
+        sendPendingClear();
+        failedClear.clear();
+    }
+
+    static void cancelClear() { failedClear.clear(); }
 
     // unit, whole, tenths. Never use a missing distance as a measured zero.
     static int[] distance(int m) {
         if (m < 0 || m / 1000 > 65534) return new int[]{15, 65535, 15};
-        return m < 1000 ? new int[]{0, m, 0} : new int[]{1, m / 1000, m % 1000 / 100};
+        if (m < 1000) return new int[]{0, m, 0};
+        if (m >= 100000) return new int[]{1, m / 1000, 0};
+        // T3113C DistanceInfo, including a safe 1.0 km boundary.
+        int tenths = (m + 50) / 100;
+        return new int[]{1, tenths / 10, tenths % 10};
     }
 
     static void estimate(int meters, long epochSeconds) {
@@ -132,14 +128,6 @@ public final class CluBridge {
                 && writer.set(557869111, 1)) lastEstimate = key;
     }
 
-    static void clearEstimate() {
-        lastEstimate = "";
-        boolean ok = true;
-        for (int id : new int[]{557869107,557869106,557869105,557869108,557869109,557869111})
-            ok &= writer.set(id, 0);
-        estimateStarted = !ok;
-    }
-
     static boolean navi(int code, int meters) {
         int[] d = distance(meters);
         boolean ok = writer.set(557869074, 1) && writer.set(557869073, 1)
@@ -150,8 +138,7 @@ public final class CluBridge {
     }
 
     static void stop() {
-        writer.set(557869074, 0);
-        writer.set(557869073, 0);
+        // Route end only withdraws the turn. STATUS=0 means map booting.
         writer.set(557869057, 8);
         writer.set(557869060, 0);
         writer.set(557869063, 0);

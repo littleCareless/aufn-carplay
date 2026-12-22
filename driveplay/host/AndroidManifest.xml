@@ -107,6 +107,13 @@
             <meta-data android:name="com.humaxdigital.metadata.GLOBAL_KEYS" android:resource="@xml/global_keys"/>
         </receiver>
         <uses-library android:name="android.car" android:required="false"/>
+        <activity android:name="com.juyou.app.clu.ClusterDiagnostics" android:exported="true"
+            android:label="仪表导航诊断" android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
     </application>
     <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
 </manifest>
