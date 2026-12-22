@@ -45,7 +45,7 @@ public final class CluBridge {
         }
     }
     public static void logFile(String ignored) { /* No personal navigation logs. */ }
-    public static void onTbtState(int state) { /* Host state is not RGState. */ }
+    public static void onTbtState(int state) { if (state == 0) NaviHook.onTbtStop(); }
 
     interface Writer { boolean set(int id, Object value); }
     static Writer writer = CluBridge::writeProperty;
@@ -100,7 +100,14 @@ public final class CluBridge {
         if (!name.equals(destination) && writer.set(561031190, destinationFrame(name)))
             destination = name;
     }
-    static void clearDestination() { destination(""); }
+    static boolean hasDestination() { return !destination.isEmpty(); }
+    static boolean hasEstimate() { return estimateStarted; }
+
+    static void clearGuidance(boolean hadTime, boolean hadName) {
+        stop();
+        if (hadTime) clearEstimate();
+        if (hadName && writer.set(561031190, destinationFrame(""))) destination = "";
+    }
 
     // unit, whole, tenths. Never use a missing distance as a measured zero.
     static int[] distance(int m) {
@@ -127,7 +134,6 @@ public final class CluBridge {
 
     static void clearEstimate() {
         lastEstimate = "";
-        if (!estimateStarted) return;
         boolean ok = true;
         for (int id : new int[]{557869107,557869106,557869105,557869108,557869109,557869111})
             ok &= writer.set(id, 0);

@@ -1,4 +1,4 @@
-> 奥风 USB 盒子与 HUMAX T3113C / DL3N 230717 的历史研究。部分文字按旧记录重建，未经本次实车复验。公开版只作离线分析。[风险与使用说明](../DISCLAIMER.md)
+> 奥风 USB 盒子与 HUMAX T3113C / DL3N 230717 的历史研究。部分文字按旧记录重建，未经本次实车复验。当前实现已做模拟写入回放，真实仪表效果待验证。[风险与使用说明](../DISCLAIMER.md)
 
 # 仪表盘推送实现报告（重写版）
 
@@ -104,10 +104,10 @@ UI 线程一起堵死 → ANR。
 | 4 | `0x66` |
 | ≥5 | `0x60` |
 
-`ROUNDABOUT_EXIT_OFFSET = -1`（iAP2 的出口序号从 1 起，仪表从 0 起）。
+`ROUNDABOUT_EXIT_OFFSET = -1`（历史奥风样本把入口计为第一项。四向环岛方位是近似值，不能推算任意路口的真实几何）。
 
 > ⚠️ 两套编码不能混用。iAP2 的 `3` 是直行而 MCAN 无此码；
-> MCAN 的 `0x08` 是"无路线"。**不认识的类型回落 `0x41`，不要猜。**
+> MCAN 的 `0x08` 是"无路线"。**未知类型撤下转向指引，不显示直行。**
 
 ---
 
@@ -120,7 +120,7 @@ boolean guiding = (rgState == 1 || rgState == 6);   // ★ 6 是这台盒子实�
 | RGState | 处理 |
 |---:|---|
 | 1 / 6 | 推送 |
-| 3 | 只记录，不动仪表 |
+| 3 | 忽略，不动仪表 |
 | 0 / 2 | 清仪表 + 清缓存 |
 
 ---
@@ -134,20 +134,15 @@ boolean guiding = (rgState == 1 || rgState == 6);   // ★ 6 是这台盒子实�
 ⇒ **只有明确结束信号才清缓存**（`rgState 0/2`、USB 拔出）。
 `CurrentList` 为空时**保留**上一条，否则箭头永久丢失。
 
+宿主 TBT=0 只撤下显示并清实时距离，保留机动点详情。结束时立即清理，3 秒后补发一次。新路线取消待执行的补清。
+
 ### 7.2 选择算法
 
-```java
-if (list == null || list.length() == 0) return;          // 空 → 保留
+```text
+缺少列表或列表为空时保留当前指引。
 
-int start = 0;
-if (list.length() > 1 && 首项 iap2 == 11) start = 1;     // 跳过起点伪机动点
-
-int pick = -1;
-for (int i = start; i < list.length(); i++) {            // 首个已缓存详情的
-    int idx = list.optInt(i, -1);
-    if (MANEUVERS.containsKey(idx)) { pick = idx; break; }
-}
-if (pick < 0) return;                                    // 等详情，别错配
+等待首项详情。仅当首项类型为 11 且有第二项时，选第二项。
+如果目标详情尚缺，撤下旧箭头，保留待处理距离。收到详情后再推送。
 ```
 
 ### 7.3 距离三级回退
@@ -155,7 +150,7 @@ if (pick < 0) return;                                    // 等详情，别错�
 ```
 1. 该机动点收到过 DistanceToNextManeuver → 用它（**0 是合法值**）
 2. 没收到过 → 用它自己的 DistanceBetweenManeuver
-3. 都没有 → 0
+3. 都没有 → 无效距离标记（15 / 65535 / 15）
 ```
 
 用 `!= null` 判断，不是 `> 0`。距离按索引隔离存，切换机动点不继承旧值。
@@ -164,12 +159,12 @@ if (pick < 0) return;                                    // 等详情，别错�
 
 ## 8. 目的地名（TP 通道）
 
-只有 **Apple Maps** 会填 `DestinationName`，其它导航 App 为空。
+历史样本中部分地图不提供 `DestinationName`。以当前报文为准，不用道路名替代。
 
 ```
 外层: [u32 BE tpId=1179][u32 BE len]
 内层: [0xF4][naviType][UTF-16BE 文本]
-naviType: 0=目的地, 1..3=途经点
+本实现仅发主目的地索引 0。f215 九参方法中的名称发送也只在索引为 0 且名称变化时执行。
 ```
 
 占位符要过滤：`"未知位置"` / `"Unknown Location"` 不显示。

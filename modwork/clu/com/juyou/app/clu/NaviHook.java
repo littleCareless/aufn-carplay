@@ -6,7 +6,9 @@ import org.json.JSONObject;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 
 /**
@@ -21,7 +23,8 @@ import java.util.concurrent.Executors;
 public final class NaviHook {
 
 
-    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private static final ScheduledExecutorService WORKER = Executors.newSingleThreadScheduledExecutor();
+    private static ScheduledFuture<?> pendingClear;
 
     private static final int ID_ROUTE    = 20993;
     private static final int ID_MANEUVER = 20994;
@@ -31,7 +34,7 @@ public final class NaviHook {
     private static final Map<Integer, Integer> LIVE_DIST = new HashMap<Integer, Integer>();
 
     private static int sType = 0;
-    private static int sActive = -1;
+    private static int firstIndex = -1, secondIndex = -1, pendingDistance = -1;
     private static boolean sActiveEver = false;
     private static String sLastKey = "";
 
@@ -60,21 +63,33 @@ public final class NaviHook {
     // ── 会话结束
     public static void onSessionEnd(int why) {
         FrameScan.dumpStats("sessionEnd=" + why);
-        WORKER.execute(new Runnable() {
-            @Override public void run() {
-                if (sActiveEver) {
-                    CluBridge.stop();
-                    CluBridge.clearEstimate();
-                    CluBridge.clearDestination();
-                }
-                sActiveEver = false;
-                sActive = -1;
-                MANEUVERS.clear();
-                ROADS.clear();
-                LIVE_DIST.clear();
-                sLastKey = "";
-            }
-        });
+        WORKER.execute(() -> finish(true));
+    }
+
+    // A host TBT stop can precede RGState=0. Hide, but keep one-shot maneuver
+    // details until an explicit route end or USB detach confirms teardown.
+    static void onTbtStop() {
+        WORKER.execute(() -> finish(false));
+    }
+
+    private static void finish(boolean discard) {
+        if (sActiveEver) {
+            boolean hadTime = CluBridge.hasEstimate();
+            boolean hadName = CluBridge.hasDestination();
+            CluBridge.clearGuidance(hadTime, hadName);
+            pendingClear = WORKER.schedule(() -> {
+                pendingClear = null;
+                CluBridge.clearGuidance(hadTime, hadName);
+            }, 3, TimeUnit.SECONDS);
+        }
+        sActiveEver = false;
+        firstIndex = secondIndex = pendingDistance = -1;
+        sLastKey = "";
+        LIVE_DIST.clear();
+        if (discard) {
+            MANEUVERS.clear();
+            ROADS.clear();
+        }
     }
 
     // ══════════════ 解析
@@ -99,11 +114,12 @@ public final class NaviHook {
         int idx = o.optInt("Index", -1);
         if (idx < 0 || idx > 65535) return;
         int type = o.optInt("ManeuverType", -1);
-        int seg  = o.optInt("DistanceBetweenManeuver", -1);
+        long segment = o.optLong("DistanceBetweenManeuver", -1);
+        int seg = segment >= 0 && segment <= Integer.MAX_VALUE ? (int) segment : -1;
         String road = o.optString("AfterManeuverRoadName", "");
         MANEUVERS.put(idx, new int[]{type, seg});
         ROADS.put(idx, road);
-        if (idx == sActive) emit();
+        if (sActiveEver && (idx == firstIndex || idx == secondIndex)) resolve();
     }
 
     private static void onRoute(JSONObject o) {
@@ -111,53 +127,58 @@ public final class NaviHook {
         long rawDistance = o.optLong("DistanceRemaining", -1);
         int remain = rawDistance >= 0 && rawDistance <= Integer.MAX_VALUE ? (int)rawDistance : -1;
         long eta   = o.optLong("EstimatedTimeOfArrival", 0);
-        int d2n    = o.optInt("DistanceToNextManeuver", -1);
+        long next = o.optLong("DistanceToNextManeuver", -1);
+        int d2n = next >= 0 && next <= Integer.MAX_VALUE ? (int) next : -1;
         boolean guiding = (rg == 1 || rg == 6);        // ★ 1 和 6 都算
         if (guiding) {
+            if (pendingClear != null) {
+                pendingClear.cancel(false);
+                pendingClear = null;
+            }
             sActiveEver = true;
             if (o.opt("DestinationName") instanceof String)
                 CluBridge.destination(o.optString("DestinationName", ""));
             CluBridge.estimate(remain, eta);
             handleGuiding(o, d2n);
         } else if (rg == 0 || rg == 2) {
-            if (sActiveEver) {
-                CluBridge.stop();
-                CluBridge.clearEstimate();
-                CluBridge.clearDestination();
-                CluBridge.logFile("导航结束(rgState=" + rg + ")，清除仪表并清空缓存");
-            }
-            sActiveEver = false;
-            sActive = -1;
-            MANEUVERS.clear(); ROADS.clear(); LIVE_DIST.clear();
-            sLastKey = "";
+            finish(true);
         }
     }
 
     private static void handleGuiding(JSONObject o, int d2n) {
         JSONArray list = o.optJSONArray("RouteGuidanceManeuverCurrentList");
-        if (list == null || list.length() == 0) {
-            CluBridge.logFile("GUIDING 列表为空/缺失，保留上一条指令");
-            return;
-        }
-        int startIdx = 0;
+        if (list == null || list.length() == 0) return;
         int first = list.optInt(0, -1);
-        int[] fm = MANEUVERS.get(first);
-        if (list.length() > 1 && fm != null && fm[0] == 11) startIdx = 1;
-
-        int pick = -1;
-        for (int i = startIdx; i < list.length(); i++) {
-            int idx = list.optInt(i, -1);
-            if (idx >= 0 && MANEUVERS.containsKey(idx)) { pick = idx; break; }
-        }
-        if (pick < 0) pick = list.optInt(startIdx, -1);
-        if (pick < 0 || pick > 65535) return;
-
-        sActive = pick;
-        if (d2n >= 0) LIVE_DIST.put(pick, d2n);    // 0 是合法值
-        emit();
+        int second = list.length() > 1 ? list.optInt(1, -1) : -1;
+        if (first < 0 || first > 65535 || second > 65535) return;
+        if (first != firstIndex || second != secondIndex) pendingDistance = -1;
+        firstIndex = first;
+        secondIndex = second;
+        if (d2n >= 0) pendingDistance = d2n;
+        resolve();
     }
 
-    private static void emit() {
+    // Wait for the current detail, even if later turns arrived first.
+    private static void resolve() {
+        int[] first = MANEUVERS.get(firstIndex);
+        if (first == null) { hidePreviousTurn(); return; }
+        int active = first[0] == 11 && secondIndex >= 0 ? secondIndex : firstIndex;
+        if (!MANEUVERS.containsKey(active)) { hidePreviousTurn(); return; }
+        if (pendingDistance >= 0) {
+            LIVE_DIST.put(active, pendingDistance);
+            pendingDistance = -1;
+        }
+        emit(active);
+    }
+
+    // A nonempty list has replaced the previous instruction. Never display its
+    // arrow as the current turn while waiting for the new detail.
+    private static void hidePreviousTurn() {
+        if (!sLastKey.isEmpty()) CluBridge.stop();
+        sLastKey = "";
+    }
+
+    private static void emit(int sActive) {
         int[] m = MANEUVERS.get(sActive);
         if (m == null || sActive < 0) return;
 
@@ -169,24 +190,35 @@ public final class NaviHook {
 
         int mcan = toMcan(m[0]);
         if (mcan < 0) { CluBridge.stop(); sLastKey = ""; return; }
-        String road = ROADS.get(sActive);
-        if (road == null) road = "";
-
-        String key = mcan + "|" + dist + "|" + road;
+        String key = mcan + "|" + dist;
         if (key.equals(sLastKey)) return;
         sLastKey = CluBridge.navi(mcan, dist) ? key : "";
     }
 
     /** Unrecognized maneuvers must not look like a straight-ahead instruction. */
-    private static int toMcan(int iap2) {
-        switch (iap2) {
-            case 1:  return 0x46;    // 左转
-            case 2:  return 0x43;    // 右转
-            case 4:  return 0x48;    // 掉头
-            case 11: return 0x41;    // 直行
-            default:
-                if (iap2 >= 29 && iap2 <= 46) return 0x60;   // 环岛类
-                return -1;
+    static int toMcan(int type) {
+        // AUFN counts the entrance. The four-way clock positions are a
+        // historical approximation, not measured roundabout geometry.
+        if (type >= 28 && type <= 46) {
+            switch (type - 28) {
+                case 1: return 0x63;
+                case 3: return 0x69;
+                case 4: return 0x66;
+                default: return 0x60;
+            }
+        }
+        switch (type) {
+            case 0: case 3: case 5: case 9: case 11: case 51: return 0x41;
+            case 1: case 20: case 47: return 0x46;
+            case 2: case 21: case 48: return 0x43;
+            case 4: case 18: case 26: return 0x48;
+            case 6: case 7: case 19: return 0x60;
+            case 10: case 12: case 24: case 25: case 27: return 0x70;
+            case 13: case 22: case 49: case 52: return 0x47;
+            case 14: case 23: case 50: case 53: return 0x42;
+            case 8: return 0xa3;
+            case 15: case 16: case 17: return 0xb0;
+            default: return -1;
         }
     }
 }

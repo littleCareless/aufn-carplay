@@ -4,7 +4,7 @@
 
 ## DrivePlay v32 投屏宿主与仪表扩展
 
-[下载预发布版和构建资源](https://github.com/littleCareless/aufn-carplay/releases/tag/driveplay-v32) · [重建说明与使用边界](driveplay/README.md)
+[下载 v32.1 预发布版](https://github.com/littleCareless/aufn-carplay/releases/tag/driveplay-v32.1) · [原版和构建资源](https://github.com/littleCareless/aufn-carplay/releases/tag/driveplay-v32) · [重建说明与使用边界](driveplay/README.md)
 
 本目录收录外接 USB 盒子的 DrivePlay 1.10.1（75）历史宿主重建工程。使用 JDK 21、Apktool 3.0.3、Android SDK Platform 37.0、Build Tools 36.0.0、Bash、curl、zip、unzip 和 shasum。设置 ANDROID_HOME 后执行
 

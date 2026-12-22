@@ -18,6 +18,9 @@ public final class Replay {
         events.clear();
         NaviHook.type(0xAA55AA5B);
         NaviHook.data(message.getBytes(StandardCharsets.UTF_8));
+        drain();
+    }
+    private static void drain() throws Exception {
         Field worker = NaviHook.class.getDeclaredField("WORKER");
         worker.setAccessible(true);
         ((ExecutorService)worker.get(null)).submit(() -> {}).get(5, TimeUnit.SECONDS);
@@ -67,11 +70,66 @@ public final class Replay {
         send(route);
         events.clear();
         NaviHook.onSessionEnd(0);
-        Field worker = NaviHook.class.getDeclaredField("WORKER");
-        worker.setAccessible(true);
-        ((ExecutorService)worker.get(null)).submit(() -> {}).get(5, TimeUnit.SECONDS);
+        drain();
         value(557869057,8);
         check(Arrays.equals(clear,(byte[])events.get(561031190)),"disconnect");
+        // Real timer on the APK worker. The second clear must include cached TP and ETA.
+        events.clear();
+        Thread.sleep(3300);
+        drain();
+        value(557869074,0); value(557869057,8); value(557869111,0);
+        check(Arrays.equals(clear,(byte[])events.get(561031190)),"delayed disconnect clear");
+
+        int[] codes = {
+            65,70,67,65,72,65,96,96,163,65,112,65,112,71,66,176,176,176,72,
+            96,70,67,71,66,112,112,72,112,96,99,96,105,102,96,96,96,96,96,
+            96,96,96,96,96,96,96,96,96,70,67,71,66,65,71,66
+        };
+        for (int i=0; i<codes.length; i++) check(NaviHook.toMcan(i)==codes[i],"maneuver "+i);
+        check(NaviHook.toMcan(-1)<0 && NaviHook.toMcan(54)<0,"unknown type");
+        String left = "{\"ID\":20994,\"Index\":3,\"ManeuverType\":1,\"DistanceBetweenManeuver\":80}";
+        String right = "{\"ID\":20994,\"Index\":4,\"ManeuverType\":2,\"DistanceBetweenManeuver\":60}";
+        send(right);
+        send(route.replace("[3]","[3,4]"));
+        check(!events.containsKey(557869057),"do not skip missing first");
+        send(left);
+        value(557869057,70); value(557869060,25);
+        send(route.replace("[3]","[4]").replace("\"DistanceToNextManeuver\":25,",""));
+        value(557869057,67); value(557869060,60);
+        send(route.replace("[3]","[4]").replace(":25,",":0,"));
+        value(557869060,0);
+        send(route.replace("[3]","[]"));
+        check(events.isEmpty(),"temporary empty list");
+        send("{\"ID\":20993,\"RGState\":0}");
+        value(557869057,8);
+        send(route.replace("[3]","[3,4]"));
+        check(!events.containsKey(557869057),"end discarded details");
+        send(right);
+        check(events.isEmpty(),"wait for start detail");
+        send(left.replace("\"ManeuverType\":1,","\"ManeuverType\":11,"));
+        value(557869057,67); value(557869060,25);
+        events.clear();
+        CluBridge.onTbtState(1);
+        drain();
+        check(events.isEmpty(),"host active");
+        CluBridge.onTbtState(0);
+        drain();
+        value(557869057,8);
+        send(route.replace("[3]","[3,4]"));
+        value(557869057,67);
+        check(Arrays.equals(name,(byte[])events.get(561031190)),"resume title");
+        events.clear();
+        Thread.sleep(3300);
+        drain();
+        check(events.isEmpty(),"new route cancels delayed cleanup");
+        send(route.replace("[3]","[5,4]"));
+        value(557869057,8);
+        send(left.replace(":3,",":5,"));
+        value(557869057,70); value(557869060,25);
+        send(route.replace("[3]","[4]"));
+        value(557869057,67);
+        send(right.replace("\"ManeuverType\":2,","\"ManeuverType\":99,"));
+        value(557869057,8);
         System.out.println("PASS " + checks + " checks");
         System.exit(0);
     }
